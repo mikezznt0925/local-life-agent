@@ -1,0 +1,140 @@
+:root {
+  --bg: #efe4d4;
+  --ink: #241910;
+  --muted: #6d5c4d;
+  --card: #fffaf3;
+  --line: #e2d3c0;
+  --accent: #c4452d;
+  --accent-ink: #fff8f3;
+  --pine: #1e6b56;
+  --shadow: 0 16px 40px rgba(70, 42, 22, 0.08);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  color: var(--ink);
+  background:
+    radial-gradient(circle at top left, rgba(196, 69, 45, 0.08), transparent 28%),
+    var(--bg);
+  font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+button, input { font: inherit; }
+button { cursor: pointer; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+.top {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 24px;
+  align-items: center;
+  padding: 22px 28px 8px;
+}
+.brand { display: flex; gap: 14px; align-items: center; }
+.seal {
+  width: 54px;
+  height: 54px;
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--accent);
+  color: var(--accent);
+  font-family: "Palatino Linotype", "Songti SC", serif;
+  letter-spacing: 0.12em;
+  transform: rotate(-8deg);
+}
+.eyebrow { margin: 0; color: var(--pine); font-size: 12px; letter-spacing: 0.14em; }
+h1 { margin: 2px 0 0; font-family: "Palatino Linotype", "Songti SC", serif; font-size: 32px; font-weight: 600; }
+.lede { margin: 0; max-width: 640px; color: var(--muted); line-height: 1.6; }
+#reset {
+  border: 1px solid var(--ink);
+  background: transparent;
+  padding: 10px 14px;
+}
+
+main {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 18px;
+  padding: 12px 28px 28px;
+}
+.chat-column { display: flex; flex-direction: column; min-height: calc(100vh - 140px); }
+.log {
+  flex: 1;
+  overflow: auto;
+  padding: 8px 4px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.bubble { max-width: 820px; }
+.bubble.user { align-self: flex-end; }
+.bubble .who { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
+.bubble .text {
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+.bubble.user .text { background: var(--ink); color: #fffaf3; border-color: var(--ink); }
+.cards { display: grid; gap: 10px; margin-top: 10px; }
+.card, .route, .rank, .compare {
+  background: var(--card);
+  border: 1px solid var(--line);
+  padding: 14px;
+  box-shadow: var(--shadow);
+}
+.card h3, .route h3, .rank h3 { margin: 0 0 6px; font-size: 18px; }
+.meta-line, .reason, .limits { margin: 6px 0; color: var(--muted); line-height: 1.55; }
+.reason { color: var(--ink); }
+.tag {
+  display: inline-block;
+  margin-right: 6px;
+  padding: 2px 7px;
+  background: #f6ebe1;
+  color: var(--pine);
+  font-size: 12px;
+}
+.tag.warn { color: var(--accent); }
+.card-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.card-actions button, .chips button, .suggestions button {
+  border: 1px solid var(--line);
+  background: #fff;
+  padding: 7px 10px;
+}
+.chips, .suggestions { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0; }
+#composer { display: flex; gap: 8px; }
+#input {
+  flex: 1;
+  border: 1px solid var(--ink);
+  background: #fffaf3;
+  padding: 12px 14px;
+}
+#composer button, .card-actions button.primary {
+  background: var(--accent);
+  color: var(--accent-ink);
+  border: 0;
+  padding: 0 16px;
+}
+aside section { margin-bottom: 14px; }
+aside h2 { margin: 0 0 8px; font-size: 14px; letter-spacing: 0.08em; }
+.panel {
+  background: rgba(255, 250, 243, 0.8);
+  border: 1px solid var(--line);
+  padding: 12px;
+  line-height: 1.6;
+  font-size: 14px;
+}
+.slot { display: flex; justify-content: space-between; gap: 12px; border-bottom: 1px dashed var(--line); padding: 4px 0; }
+.slot b { font-weight: 600; }
+.notice { margin-top: 8px; color: var(--muted); font-size: 12px; }
+a { color: var(--pine); }
+
+@media (max-width: 900px) {
+  .top, main { display: block; padding: 16px; }
+  #reset { margin-top: 12px; }
+  .chat-column { min-height: auto; }
+  .log { max-height: 68vh; }
+}

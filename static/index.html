@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>本地生活推荐</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="seal">演示</span>
+      <div>
+        <p class="eyebrow">试点城市 · 北京</p>
+        <h1>本地生活推荐</h1>
+      </div>
+    </div>
+    <p class="lede">找门店、比套餐、看评价、查路线。过滤和价格都按已维护数据计算，不编造实时库存。</p>
+    <button id="reset" type="button">清空会话</button>
+  </header>
+  <main>
+    <section class="chat-column">
+      <div id="log" class="log" aria-live="polite"></div>
+      <div id="chips" class="chips"></div>
+      <form id="composer">
+        <label class="sr" for="input">输入需求</label>
+        <input id="input" autocomplete="off" placeholder="例如：三里屯附近，两人吃饭，人均 100，不吃辣">
+        <button type="submit">发送</button>
+      </form>
+    </section>
+    <aside>
+      <section>
+        <h2>当前条件</h2>
+        <div id="slots" class="panel">还没有条件</div>
+      </section>
+      <section>
+        <h2>这一轮</h2>
+        <div id="trace" class="panel">等待第一条消息</div>
+      </section>
+      <section>
+        <h2>知识库</h2>
+        <div id="meta" class="panel">加载中</div>
+      </section>
+    </aside>
+  </main>
+  <script src="/static/app.js"></script>
+</body>
+</html>
