@@ -61,8 +61,11 @@ class ParseResult:
     clear_subcategory: bool = False
     clear_shown: bool = False
     named_brand: bool = False
+    store_mentions: list = field(default_factory=list)
     updates: dict = field(default_factory=dict)
     faq_query: bool = False
+    nlu_source: str = "rules"
+    llm_called: bool = False
 
 
 def cn_to_int(text: str) -> int | None:
@@ -236,10 +239,10 @@ def parse_message(text: str, slots: dict, kb: KnowledgeBase, has_list: bool) -> 
     wants_package = bool(re.search(r"团购|套餐|有什么券", compact))
     wants_rank = bool(re.search(r"榜单|排行榜|热门榜|什么最火|热门餐厅|热门火锅", compact))
     feedback = bool(re.search(r"不合适|不太行|不喜欢这家|太贵了|不符合", compact))
-    named = kb.stores_by_brand(compact)
-    result.named_brand = bool(named)
+    mentions = find_store_mentions(kb, compact)
+    result.store_mentions = mentions
 
-    faq_hit = _looks_like_faq(compact, kb)
+    faq_hit = match_faq(compact, kb) is not None
     strong = any(
         [
             "location" in result.updates,
@@ -249,14 +252,16 @@ def parse_message(text: str, slots: dict, kb: KnowledgeBase, has_list: bool) -> 
             result.exclude_shown,
             result.relative_cheaper,
             result.ordinal is not None,
-            wants_compare and (result.ordinal_pair or result.ordinal is not None or named),
-            wants_package and (result.ordinal is not None or named or "people" in result.updates),
+            wants_compare and (result.ordinal_pair or result.ordinal is not None),
+            wants_package and (result.ordinal is not None or bool(mentions) or "people" in result.updates or "budget_value" in result.updates),
             wants_rank and ("location" in result.updates or "category" in result.updates),
         ]
     )
     if faq_hit and not strong:
         result.intent = "faq"
         result.faq_query = True
+        result.named_brand = False
+        result.store_mentions = []
         return result
 
     if result.save_long_term and not strong:
@@ -264,15 +269,13 @@ def parse_message(text: str, slots: dict, kb: KnowledgeBase, has_list: bool) -> 
         return result
     if wants_rank:
         result.intent = "ranking"
-    elif result.ordinal_pair or (wants_compare and (has_list or named)):
-        result.intent = "compare"
-    elif wants_compare and not has_list:
+    elif result.ordinal_pair or wants_compare:
         result.intent = "compare"
     elif result.ordinal and wants_package:
         result.intent = "package"
     elif result.ordinal and wants_route:
         result.intent = "route"
-    elif wants_package and (result.ordinal or result.named_brand or "people" in result.updates or "budget_value" in result.updates):
+    elif wants_package and (result.ordinal or mentions or "people" in result.updates or "budget_value" in result.updates):
         result.intent = "package"
     elif wants_route and strong:
         result.intent = "find_store"
@@ -293,14 +296,83 @@ def parse_message(text: str, slots: dict, kb: KnowledgeBase, has_list: bool) -> 
         result.intent = "faq" if faq_hit else "unknown"
     if wants_route and result.intent not in {"route", "greeting", "faq"}:
         result.secondary_intent = "route"
+    result.named_brand = result.intent in {"package", "route"} and bool(mentions)
+    if result.intent not in {"package", "route"}:
+        result.store_mentions = []
     return result
 
 
-def _looks_like_faq(compact: str, kb: KnowledgeBase) -> bool:
+FAQ_LENGTH_SLACK = 80
+
+_LEFT_BOUNDARY = set("，。！？、；：,.!?;:（）()【】[]\"'“”‘’的和与或及了呢吧啊呀嘛吗在到去从把被给跟同有看问找约 ")
+_RIGHT_CUES = ("怎么", "如何", "怎样", "有团", "有套", "有什么券", "的团", "的套", "吗", "呢", "吧", "啊", "呀")
+
+
+def find_store_mentions(kb: KnowledgeBase, text: str) -> list[dict]:
+    """门店名必须自成一块，前后要有标点或虚词，不能从别的词里切出来。"""
+    catalog: list[tuple[str, str, str | None, str]] = []
+    seen: set[str] = set()
+    for store in kb.on_stores():
+        branch = store["branch_name"]
+        if branch and branch not in seen:
+            catalog.append((branch, "branch", store["store_id"], store["brand"]))
+            seen.add(branch)
+        brand = store["brand"]
+        if brand and brand not in seen:
+            catalog.append((brand, "brand", None, brand))
+            seen.add(brand)
+    catalog.sort(key=lambda item: len(item[0]), reverse=True)
+    occupied = [False] * len(text)
+    found = []
+    for name, kind, store_id, brand in catalog:
+        start = 0
+        while True:
+            index = text.find(name, start)
+            if index < 0:
+                break
+            end = index + len(name)
+            start = index + 1
+            if any(occupied[index:end]):
+                continue
+            if not _span_is_independent(text, index, end):
+                continue
+            for cursor in range(index, end):
+                occupied[cursor] = True
+            found.append(
+                {
+                    "text": name,
+                    "start": index,
+                    "end": end,
+                    "kind": kind,
+                    "brand": brand,
+                    "store_id": store_id,
+                }
+            )
+    found.sort(key=lambda item: item["start"])
+    return found
+
+
+def _span_is_independent(text: str, start: int, end: int) -> bool:
+    if start > 0 and text[start - 1] not in _LEFT_BOUNDARY:
+        return False
+    if end >= len(text):
+        return True
+    rest = text[end:]
+    if rest[0] in _LEFT_BOUNDARY:
+        return True
+    return any(rest.startswith(cue) for cue in _RIGHT_CUES)
+
+
+def match_faq(compact: str, kb: KnowledgeBase) -> dict | None:
+    best = None
+    best_len = -1
     for faq in kb.faqs:
-        candidates = [faq["question"], *faq["aliases"]]
-        for candidate in candidates:
+        for candidate in [faq["question"], *faq["aliases"]]:
             normalized = candidate.replace(" ", "")
-            if normalized and (normalized in compact or compact in normalized) and len(compact) <= len(normalized) + 6:
-                return True
-    return False
+            if not normalized:
+                continue
+            if normalized in compact or compact in normalized:
+                if abs(len(compact) - len(normalized)) <= FAQ_LENGTH_SLACK and len(normalized) > best_len:
+                    best = faq
+                    best_len = len(normalized)
+    return best

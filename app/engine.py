@@ -6,7 +6,8 @@ import math
 from datetime import datetime, timedelta
 
 from app.catalog import PILOT_CITY, KnowledgeBase, get_kb, yuan
-from app.nlu import parse_message
+from app.llm_nlu import parse_with_fallback
+from app.nlu import find_store_mentions, match_faq
 from app.schema import new_trace_id, validate_and_repair
 from app.session import (
     CST,
@@ -35,6 +36,7 @@ def handle_turn(
     kb: KnowledgeBase | None = None,
     memory: MemoryStore | None = None,
     now: datetime | None = None,
+    llm_client=None,
 ) -> dict:
     kb = kb or get_kb()
     memory = memory or MEMORY
@@ -43,7 +45,9 @@ def handle_turn(
         now = now.replace(tzinfo=CST)
     trace_id = new_trace_id()
     session.remember("user", text)
-    parsed = parse_message(text, session.slots, kb, bool(session.candidates))
+    parsed = parse_with_fallback(text, session.slots, kb, bool(session.candidates), client=llm_client)
+    session.nlu_source = parsed.nlu_source
+    session.llm_fallback = parsed.llm_called
 
     if parsed.clear_session:
         session.reset_conversation()
@@ -814,18 +818,19 @@ def _package_payload(session, store, kb, trace_id, notes, now) -> dict:
 
 
 def _answer_compare(session, text, kb, trace_id, notes) -> dict:
-    chosen, ambiguous = _resolve_named_stores(kb, text)
-    if ambiguous and len(chosen) < 2:
-        return _branch_clarify(session, trace_id, ambiguous)
-    if len(chosen) < 2 and ( "前两家" in text or "这两家" in text or "前2家" in text):
-        if len(session.candidates) < 2:
-            return _ask(session, trace_id, "compare", "当前列表不足两家，没法比较。", _examples(), count=False)
+    chosen = []
+    asks_list = any(token in text for token in ("前两家", "这两家", "前2家", "比较", "对比", "哪个", "哪家"))
+    if asks_list and len(session.candidates) >= 2:
         chosen = [kb.get_store(session.candidates[0]), kb.get_store(session.candidates[1])]
-    if len(chosen) < 2 and session.candidates and any(word in text for word in ("比较", "对比", "哪个", "哪家")):
-        if len(session.candidates) >= 2 and not chosen:
-            chosen = [kb.get_store(session.candidates[0]), kb.get_store(session.candidates[1])]
     if len(chosen) < 2:
-        return _ask(session, trace_id, "compare", "请指出两家分店，或说「比较前两家」。同名店需要带上商圈。", ["比较前两家"], count=False)
+        return _ask(
+            session,
+            trace_id,
+            "compare",
+            "请先得到一个列表，再说「比较前两家」。查团购或路线时才按门店名指定。",
+            ["比较前两家"],
+            count=False,
+        )
     focus = "带小孩" if ("小孩" in text or "孩子" in text or "kid" in session.slots["preferences"]) else None
     rows = []
     for store in chosen[:2]:
@@ -932,32 +937,11 @@ def _answer_ranking(session, text, kb, tools, trace_id, notes) -> dict:
 
 
 def _answer_faq(session, text, kb, trace_id, notes) -> dict:
-    compact = text.replace(" ", "")
-    best = None
-    best_len = -1
-    for faq in kb.faqs:
-        for candidate in [faq["question"], *faq["aliases"]]:
-            normalized = candidate.replace(" ", "")
-            if normalized and (normalized in compact or compact in normalized) and len(normalized) > best_len:
-                best = faq
-                best_len = len(normalized)
+    best = match_faq(text.replace(" ", ""), kb)
     if best is None:
         payload = _base(trace_id, "faq", "no_result", "知识库里没有对应规则。我不会把某一家的条款说成全平台承诺，请到购买页或商家处核实。", session, notices=notes)
         return payload
     message = best["answer"] + f"适用范围：{best['scope']}。版本 {best['version']}。"
-    if "预约" in compact:
-        chosen, ambiguous = _resolve_named_stores(kb, text)
-        if ambiguous and not chosen:
-            return _branch_clarify(session, trace_id, ambiguous)
-        if len(chosen) == 1:
-            store = chosen[0]
-            packages = [package for package in kb.packages_of(store["store_id"]) if package["status"] == "on"]
-            if packages:
-                required = [package["name"] for package in packages if package["reservation_required"]]
-                if required:
-                    message = f"「{store['branch_name']}」当前这些未下架套餐写明需要预约：{'、'.join(required)}。这不能推广成其他门店或全平台规则。"
-                else:
-                    message = f"「{store['branch_name']}」当前套餐条款没有写必须预约。没写不等于所有日期都能直接去，仍以购买页为准。"
     payload = _base(trace_id, "faq", "ok", message, session, notices=notes)
     payload["faq"] = {"faq_id": best["faq_id"], "question": best["question"], "scope": best["scope"], "evidence_id": best["evidence_id"]}
     payload["trace"]["evidence_ids"] = [best["evidence_id"]]
@@ -965,25 +949,25 @@ def _answer_faq(session, text, kb, trace_id, notes) -> dict:
 
 
 def _resolve_named_stores(kb: KnowledgeBase, text: str) -> tuple[list[dict], list]:
-    exact = [store for store in kb.on_stores() if store["branch_name"] in text]
-    if len(exact) >= 2:
-        return exact[:2], []
-    brands = []
-    for brand in sorted({store["brand"] for store in kb.on_stores()}, key=len, reverse=True):
-        if brand and brand in text and not any(brand in chosen and brand != chosen for chosen in brands):
-            brands.append(brand)
-    chosen = list(exact)
+    mentions = find_store_mentions(kb, text.replace(" ", ""))
+    chosen = []
     ambiguous = []
-    for brand in brands:
-        if any(store["brand"] == brand for store in chosen):
+    seen: set[str] = set()
+    for mention in mentions:
+        if mention["kind"] == "branch":
+            store = kb.get_store(mention["store_id"])
+            if store and store["status"] == "on" and store["store_id"] not in seen:
+                chosen.append(store)
+                seen.add(store["store_id"])
             continue
-        rows = [store for store in kb.on_stores() if store["brand"] == brand]
+        rows = [store for store in kb.on_stores() if store["brand"] == mention["brand"]]
         area_hits = [store for store in rows if store["business_area"] in text]
         use = area_hits or rows
-        if len(use) == 1:
+        if len(use) == 1 and use[0]["store_id"] not in seen:
             chosen.append(use[0])
+            seen.add(use[0]["store_id"])
         elif len(use) > 1:
-            ambiguous.append((brand, use))
+            ambiguous.append((mention["brand"], use))
     return chosen, ambiguous
 
 
@@ -1067,7 +1051,15 @@ def _base(trace_id, intent, status, message, session, recommendations=None, sugg
         "notices": notice_list,
         "list_version": session.list_version,
         "selected_store_id": session.selected_store_id,
-        "trace": {"intent": intent, "tools": [], "evidence_ids": [], "degraded": False, "error_code": None},
+        "trace": {
+            "intent": intent,
+            "tools": [],
+            "evidence_ids": [],
+            "degraded": False,
+            "error_code": None,
+            "nlu_source": getattr(session, "nlu_source", "rules"),
+            "llm_fallback": bool(getattr(session, "llm_fallback", False)),
+        },
     }
 
 

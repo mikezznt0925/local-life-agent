@@ -1,0 +1,326 @@
+{
+  "version": "2026-12-03",
+  "description": "端到端评测语料。rules 由规则直接通过；needs_llm 只有在补位模型按原句交回槽位后才应达到 expect。",
+  "cases": [
+    {
+      "id": "para-01",
+      "category": "paraphrase",
+      "mode": "rules",
+      "utterance": "三里屯附近，两人吃饭，人均 100，不吃辣",
+      "expect": {
+        "status": ["ok", "partial"],
+        "intent": "find_store",
+        "slots": {"location": "三里屯", "people": 2, "budget_value": 100, "budget_type": "per_person", "category": "dining", "exclusions": ["spicy"]},
+        "min_recommendations": 1,
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "para-02",
+      "category": "paraphrase",
+      "mode": "rules",
+      "utterance": "望京周边，两个人吃火锅，人均 120",
+      "expect": {
+        "status": ["ok", "partial"],
+        "intent": "find_store",
+        "slots": {"location": "望京", "people": 2, "budget_value": 120, "budget_type": "per_person", "category": "dining", "subcategory": "火锅"},
+        "min_recommendations": 1,
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "para-03",
+      "category": "paraphrase",
+      "mode": "rules",
+      "utterance": "三里屯附近有什么密室",
+      "expect": {
+        "status": ["ok", "partial"],
+        "intent": "find_store",
+        "slots": {"location": "三里屯", "category": "entertainment", "subcategory": "密室"},
+        "min_recommendations": 1,
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "para-04",
+      "category": "paraphrase",
+      "mode": "rules",
+      "utterance": "北京火锅榜单",
+      "expect": {
+        "status": ["ok"],
+        "intent": "ranking",
+        "rankings": true,
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "neg-01",
+      "category": "negation",
+      "mode": "rules",
+      "utterance": "三里屯附近两人吃饭人均100，不要辣",
+      "expect": {
+        "status": ["ok", "partial"],
+        "intent": "find_store",
+        "slots": {"location": "三里屯", "people": 2, "budget_value": 100, "budget_type": "per_person", "exclusions": ["spicy"]},
+        "min_recommendations": 1,
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "neg-02",
+      "category": "negation",
+      "mode": "rules",
+      "utterance": "国贸附近，不吃海鲜，两人吃饭，人均 90",
+      "expect": {
+        "status": ["ok", "partial"],
+        "intent": "find_store",
+        "slots": {"location": "国贸", "people": 2, "budget_value": 90, "budget_type": "per_person", "exclusions": ["seafood"]},
+        "min_recommendations": 1,
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "neg-03",
+      "category": "negation",
+      "mode": "rules",
+      "setup": ["三里屯附近，两人吃饭，人均 100，不吃辣"],
+      "utterance": "取消忌口，三里屯附近两人吃饭人均100",
+      "expect": {
+        "status": ["ok", "partial"],
+        "intent": "find_store",
+        "slots": {"location": "三里屯", "people": 2, "budget_value": 100, "exclusions": []},
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "neg-04",
+      "category": "negation",
+      "mode": "rules",
+      "setup": ["三里屯附近，两人吃饭，人均 150，不吃辣"],
+      "utterance": "不要这几家",
+      "expect": {
+        "status": ["ok", "partial", "no_result"],
+        "exclude_previous": true,
+        "slots": {"budget_value": 150, "exclusions": ["spicy"]},
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "typo-01",
+      "category": "typo_colloquial",
+      "mode": "needs_llm",
+      "utterance": "三里屯那边儿，俩口子想搓一顿吃的，花销一个人差不多一百来块，口味别整辣",
+      "llm": {
+        "intent": "find_store",
+        "updates": {
+          "location": "三里屯",
+          "people": 2,
+          "budget_value": 100,
+          "budget_type": "per_person",
+          "category": "dining",
+          "exclusions_add": ["spicy"],
+          "wants_nearby": true
+        }
+      },
+      "without_llm": {"slots": {"people": 1, "budget_value": null, "exclusions": []}},
+      "expect": {
+        "status": ["ok", "partial"],
+        "intent": "find_store",
+        "slots": {"location": "三里屯", "people": 2, "budget_value": 100, "budget_type": "per_person", "category": "dining", "exclusions": ["spicy"]},
+        "min_recommendations": 1,
+        "llm_fallback": true
+      }
+    },
+    {
+      "id": "typo-02",
+      "category": "typo_colloquial",
+      "mode": "needs_llm",
+      "utterance": "望京那嘎达三口人整点火锅，花销人均一百二十来块，海鲜就算了",
+      "llm": {
+        "intent": "find_store",
+        "updates": {
+          "location": "望京",
+          "people": 3,
+          "budget_value": 120,
+          "budget_type": "per_person",
+          "category": "dining",
+          "subcategory": "火锅",
+          "exclusions_add": ["seafood"]
+        }
+      },
+      "without_llm": {"slots": {"people": null, "exclusions": [], "budget_value": 120}},
+      "expect": {
+        "status": ["ok", "partial"],
+        "intent": "find_store",
+        "slots": {"location": "望京", "people": 3, "budget_value": 120, "category": "dining", "subcategory": "火锅", "exclusions": ["seafood"]},
+        "min_recommendations": 1,
+        "llm_fallback": true
+      }
+    },
+    {
+      "id": "typo-03",
+      "category": "typo_colloquial",
+      "mode": "needs_llm",
+      "utterance": "望京附近想出去玩会儿，就俩人，花销别太高，一百来块能搞定那种",
+      "llm": {
+        "intent": "find_store",
+        "updates": {
+          "location": "望京",
+          "people": 2,
+          "budget_value": 100,
+          "budget_type": "per_person",
+          "category": "entertainment",
+          "wants_nearby": true
+        }
+      },
+      "without_llm": {"status": ["clarify"], "slots": {"location": "望京", "people": null, "budget_value": null}},
+      "expect": {
+        "status": ["ok", "partial"],
+        "intent": "find_store",
+        "slots": {"location": "望京", "people": 2, "budget_value": 100, "budget_type": "per_person", "category": "entertainment"},
+        "min_recommendations": 1,
+        "llm_fallback": true
+      }
+    },
+    {
+      "id": "typo-04",
+      "category": "typo_colloquial",
+      "mode": "needs_llm",
+      "utterance": "帮我瞅瞅北京哪家火锅最出圈，别整辣，花费差不多百十来块",
+      "llm": {
+        "intent": "ranking",
+        "updates": {
+          "city": "北京",
+          "category": "dining",
+          "subcategory": "火锅",
+          "budget_value": 110,
+          "budget_type": "per_person",
+          "exclusions_add": ["spicy"]
+        }
+      },
+      "without_llm": {"intent": "find_store", "slots": {"exclusions": [], "budget_value": null}},
+      "expect": {
+        "status": ["ok"],
+        "intent": "ranking",
+        "rankings": true,
+        "llm_fallback": true
+      }
+    },
+    {
+      "id": "long-01",
+      "category": "long_question",
+      "mode": "rules",
+      "utterance": "我想先确认一下规则，可以不提供定位吗？我只想自己打字告诉你商圈。",
+      "expect": {
+        "status": ["ok"],
+        "intent": "faq",
+        "faq": true,
+        "slots": {"location": null},
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "long-02",
+      "category": "long_question",
+      "mode": "rules",
+      "utterance": "周末和节假日能用吗？我们打算周六晚上到店，想先把日期限制问清楚再决定要不要买。",
+      "expect": {
+        "status": ["ok"],
+        "intent": "faq",
+        "faq": true,
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "long-03",
+      "category": "long_question",
+      "mode": "rules",
+      "utterance": "如果只说城市是北京，但我不想提供定位，可以不提供定位吗？我担心不写商圈就没法算距离。",
+      "expect": {
+        "status": ["ok"],
+        "intent": "faq",
+        "faq": true,
+        "slots": {"location": null},
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "long-04",
+      "category": "long_question",
+      "mode": "needs_llm",
+      "utterance": "就是那个，三里屯那边儿，我们其实是俩口子，想找个地儿吃饭，花费一个人差不多一百来块，口味上别整辣，你给看看有没有合适的",
+      "llm": {
+        "intent": "find_store",
+        "updates": {
+          "location": "三里屯",
+          "people": 2,
+          "budget_value": 100,
+          "budget_type": "per_person",
+          "category": "dining",
+          "exclusions_add": ["spicy"],
+          "wants_nearby": true
+        }
+      },
+      "without_llm": {"slots": {"people": 1, "budget_value": null, "exclusions": []}},
+      "expect": {
+        "status": ["ok", "partial"],
+        "intent": "find_store",
+        "slots": {"location": "三里屯", "people": 2, "budget_value": 100, "budget_type": "per_person", "exclusions": ["spicy"]},
+        "min_recommendations": 1,
+        "llm_fallback": true
+      }
+    },
+    {
+      "id": "multi-01",
+      "category": "multi_intent",
+      "mode": "rules",
+      "utterance": "三里屯附近，两人吃饭，人均 100，不吃辣，怎么去",
+      "expect": {
+        "status": ["ok", "partial"],
+        "intent": "find_store",
+        "slots": {"location": "三里屯", "people": 2, "budget_value": 100, "budget_type": "per_person", "exclusions": ["spicy"]},
+        "min_recommendations": 1,
+        "route": true,
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "multi-02",
+      "category": "multi_intent",
+      "mode": "rules",
+      "utterance": "国贸附近两人吃饭人均 80，第二家有团购吗",
+      "expect": {
+        "status": ["ok", "partial"],
+        "slots": {"location": "国贸", "people": 2, "budget_value": 80, "budget_type": "per_person", "category": "dining"},
+        "min_recommendations": 1,
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "multi-03",
+      "category": "multi_intent",
+      "mode": "rules",
+      "utterance": "望京附近两人玩密室，人均 100，比较前两家",
+      "expect": {
+        "status": ["clarify"],
+        "intent": "compare",
+        "slots": {"location": "望京", "people": 2, "budget_value": 100, "budget_type": "per_person", "category": "entertainment", "subcategory": "密室"},
+        "message_contains": ["比较前两家"],
+        "llm_fallback": false
+      }
+    },
+    {
+      "id": "multi-04",
+      "category": "multi_intent",
+      "mode": "rules",
+      "utterance": "三里屯附近两人吃饭人均100不吃辣，可以不提供定位吗",
+      "expect": {
+        "status": ["ok", "partial"],
+        "intent": "find_store",
+        "slots": {"location": "三里屯", "people": 2, "budget_value": 100, "exclusions": ["spicy"]},
+        "min_recommendations": 1,
+        "llm_fallback": false
+      }
+    }
+  ]
+}

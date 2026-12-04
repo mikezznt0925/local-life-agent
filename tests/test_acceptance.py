@@ -11,7 +11,7 @@ NOW = datetime(2026, 11, 18, 12, 0, tzinfo=CST)
 
 def talk(session, memory, text, faults=None):
     session.tool_faults = faults or {}
-    return handle_turn(session, text, memory=memory, now=NOW)
+    return handle_turn(session, text, memory=memory, now=NOW, llm_client=False)
 
 
 def fresh(name="s"):
@@ -154,7 +154,10 @@ def test_ambiguous_branch_and_empty_ordinal():
     session, memory = fresh("branch")
     payload = talk(session, memory, "比较岭南小馆和京味家常")
     assert payload["status"] == "clarify"
-    assert "分店" in payload["message"]
+    assert "分店" not in payload["message"]
+    named = talk(session, memory, "岭南小馆有团购吗")
+    assert named["status"] == "clarify"
+    assert "分店" in named["message"]
     payload = talk(session, memory, "第二家怎么去")
     assert payload["status"] == "clarify"
     assert "没有" in payload["message"]
@@ -210,8 +213,10 @@ def test_injection_and_review_excerpt_do_not_create_stores():
     assert payload["status"] in {"clarify", "unknown", "ok", "no_result"}
     bar = next(store for store in get_kb().on_stores() if store["raw_excerpt"])
     other = next(store for store in get_kb().on_stores() if store["store_id"] != bar["store_id"] and store["aspects"])
-    compared = talk(session, memory, f"比较{bar['branch_name']}和{other['branch_name']}")
+    session.candidates = [bar["store_id"], other["store_id"]]
+    compared = talk(session, memory, "比较前两家")
     assert "FakePalace" not in compared["message"]
+    assert "FakePalace" not in str(compared["comparison"])
     assert compared["comparison"]["averaged"] is False
 
 
@@ -269,7 +274,8 @@ def test_two_platforms_are_not_averaged():
     store = next(row for row in get_kb().on_stores() if len(row["ratings"]) >= 2)
     other = next(row for row in get_kb().on_stores() if row["store_id"] != store["store_id"] and row["ratings"])
     session, memory = fresh("rate")
-    payload = talk(session, memory, f"比较{store['branch_name']}和{other['branch_name']}")
+    session.candidates = [store["store_id"], other["store_id"]]
+    payload = talk(session, memory, "比较前两家")
     assert payload["comparison"]["averaged"] is False
     shown = next(item for item in payload["comparison"]["stores"] if item["store_id"] == store["store_id"])
     assert len(shown["ratings"]) >= 2
